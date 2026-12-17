@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b1220">
+<title>Tri-Exchange Arbitrage Scanner</title>
+<style>
+:root{color-scheme:dark;--bg:#08111f;--panel:#111d30;--panel2:#16243a;--line:#263750;--text:#e8eef8;--muted:#91a2bb;--green:#35d39a;--red:#ff7185;--blue:#72a7ff;--yellow:#f4c96b}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(140deg,#08111f,#0d1830);color:var(--text);font:14px/1.5 system-ui,-apple-system,Segoe UI,Roboto,Arial}
+main{max-width:1200px;margin:auto;padding:22px 16px 50px}.top{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:18px}
+h1{font-size:clamp(22px,4vw,32px);margin:0;letter-spacing:-.7px}.sub{color:var(--muted);margin-top:5px}.pill{border:1px solid var(--line);border-radius:30px;padding:7px 11px;color:var(--muted);font-size:12px}
+.panel{background:rgba(17,29,48,.94);border:1px solid var(--line);border-radius:16px;padding:16px;margin:14px 0;box-shadow:0 10px 35px #0002}
+.controls{display:grid;grid-template-columns:repeat(5,minmax(120px,1fr));gap:10px;align-items:end}
+label{display:block;color:var(--muted);font-size:12px;margin-bottom:5px}input,select{width:100%;background:#0a1526;color:var(--text);border:1px solid var(--line);border-radius:9px;padding:10px;font:inherit}
+button{border:0;border-radius:10px;padding:11px 16px;background:#3478f6;color:white;font-weight:700;font:inherit;cursor:pointer}button:disabled{opacity:.55;cursor:wait}.secondary{background:#243650}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.stat{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:13px}.stat b{display:block;font-size:22px;margin-top:3px}.stat span{font-size:12px;color:var(--muted)}
+.status{display:flex;gap:9px;align-items:center;flex-wrap:wrap;color:var(--muted);font-size:12px}.dot{width:8px;height:8px;border-radius:50%;background:var(--yellow);display:inline-block}.dot.ok{background:var(--green)}.dot.bad{background:var(--red)}
+.tablewrap{overflow:auto;border:1px solid var(--line);border-radius:12px}table{border-collapse:collapse;width:100%;min-width:850px}th,td{text-align:left;padding:11px 10px;border-bottom:1px solid var(--line);white-space:nowrap}th{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;background:#0c1829;position:sticky;top:0}td{font-size:13px}.good{color:var(--green);font-weight:700}.bad{color:var(--red)}.muted{color:var(--muted)}.route{font-weight:650}.empty{text-align:center;padding:28px;color:var(--muted)}
+.note{font-size:12px;color:var(--muted);line-height:1.65}.note strong{color:var(--yellow)}.exchange{display:flex;gap:6px;flex-wrap:wrap}.tag{border:1px solid var(--line);border-radius:6px;padding:2px 6px;font-size:11px;color:#c8d6eb}
+@media(max-width:760px){.controls{grid-template-columns:repeat(2,minmax(0,1fr))}.stats{grid-template-columns:repeat(2,1fr)}main{padding:16px 10px}.panel{padding:12px}}
+</style>
+</head>
+<body>
+<main>
+ <div class="top"><div><h1>Tri-Exchange Arbitrage Scanner</h1><div class="sub">Binance · MEXC · Bitget | Spot markets · USDT pairs</div></div><div class="pill">PUBLIC MARKET DATA · NO API KEYS</div></div>
+ <section class="panel">
+  <div class="controls">
+   <div><label for="threshold">Minimum net spread (%) · use -100 for all</label><input id="threshold" type="number" min="0" step=".1" value="-100"></div>
+   <div><label for="feeBuy">Buy fee (%)</label><input id="feeBuy" type="number" min="0" step=".01" value="0.1"></div>
+   <div><label for="feeSell">Sell fee (%)</label><input id="feeSell" type="number" min="0" step=".01" value="0.1"></div>
+   <div><label for="refresh">Auto refresh</label><select id="refresh"><option value="15">Every 15 seconds</option><option value="30" selected>Every 30 seconds</option><option value="60">Every 60 seconds</option><option value="0">Off</option></select></div>
+   <div><button id="scanBtn" style="width:100%">Scan now</button></div>
+  </div>
+  <div class="status" style="margin-top:13px"><span class="dot" id="dot"></span><span id="status">Waiting to scan…</span><span id="updated"></span></div>
+ </section>
+ <section class="panel stats">
+  <div class="stat"><span>Shared USDT pairs</span><b id="pairs">—</b></div>
+  <div class="stat"><span>Routes ≥ threshold</span><b id="opps">—</b></div>
+  <div class="stat"><span>Best net spread</span><b id="best">—</b></div>
+  <div class="stat"><span>Exchanges online</span><b id="online">0 / 3</b></div>
+ </section>
+ <section class="panel">
+  <div class="top" style="margin-bottom:12px"><div><b>All coin price differences & spreads</b><div class="sub" style="font-size:12px">Every available buy/sell direction is listed, including negative spreads.</div></div><div class="exchange"><span class="tag">All exchange routes</span><span class="tag">Best bid/ask comparison</span></div></div>
+  <div class="tablewrap"><table><thead><tr><th>Pair</th><th>Buy at</th><th>Buy ask</th><th>Sell at</th><th>Sell bid</th><th>Gross spread</th><th>Net spread*</th><th>Max matched size**</th></tr></thead><tbody id="results"><tr><td colspan="8" class="empty">Loading all common coin routes…</td></tr></tbody></table></div>
+  <div class="note" style="margin-top:10px">* Net spread subtracts the buy and sell fee percentages entered above; it does not include withdrawal, network, funding, slippage beyond the best quote, or tax costs. ** Matched size is the smaller of the best ask quantity at the buy exchange and best bid quantity at the sell exchange, converted to approximate USDT value. It is not a full-depth VWAP calculation.</div>
+ </section>
+ <section class="panel note">
+  <strong>Important limitations</strong><br>
+  This is a market-data scanner, not an automatic trading bot. A price gap is not guaranteed profit. Quotes can change before an order fills. The scanner lists all ordered buy/sell exchange routes and checks best bid/ask prices and displayed quantities only; it does not verify full order-book depth, withdrawal status, deposit status, or matching blockchain networks. Confirm all of these inside the exchanges before transferring funds. Never enter API keys here.
+  <br><br><b>GitHub Pages:</b> upload this file as <code>index.html</code> in the root of your repository, commit the change, then enable GitHub Pages in repository Settings → Pages.
+ </section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const state={data:{},timer:null,busy:false};
+const fmt=(n,d=8)=>Number.isFinite(n)?n.toLocaleString(undefined,{maximumFractionDigits:d}):'—';
+async function getJSON(url){const r=await fetch(url,{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status+' from '+new URL(url).hostname);return r.json();}
+function normalise(rows,ex){const map=new Map();for(const x of rows||[]){let s=x.symbol||x.instId||'';let bid=Number(x.bidPrice??x.bidPr??x.bid??x.bid_price);let ask=Number(x.askPrice??x.askPr??x.ask??x.ask_price);let bq=Number(x.bidQty??x.bidSz??x.bidSize??x.bid_qty);let aq=Number(x.askQty??x.askSz??x.askSize??x.ask_qty);
+ if(!s.endsWith('USDT')||s.includes('_')||!Number.isFinite(bid)||!Number.isFinite(ask)||bid<=0||ask<=0)continue;
+ map.set(s,{exchange:ex,symbol:s,bid,ask,bq:Number.isFinite(bq)?bq:0,aq:Number.isFinite(aq)?aq:0});}return map;}
+async function binance(){let a=await getJSON('https://data-api.binance.vision/api/v3/ticker/bookTicker');return normalise(a,'Binance');}
+async function mexc(){let a=await getJSON('https://api.mexc.com/api/v3/ticker/bookTicker');return normalise(a,'MEXC');}
+async function bitget(){let a=await getJSON('https://api.bitget.com/api/v3/market/tickers?category=SPOT');if(a.code&&a.code!=='00000'&&a.code!=='00000')throw Error(a.msg||'Bitget API error');return normalise(a.data,'Bitget');}
+function setStatus(msg,kind=''){ $('status').textContent=msg;$('dot').className='dot '+kind;}
+function scanRows(){const exchanges=Object.entries(state.data);if(exchanges.length<2)return [];
+ const threshold=Number($('threshold').value);const min=Number.isFinite(threshold)?threshold:-100;
+ const symbols=[...new Set(exchanges.flatMap(([name,m])=>[...m.keys()]))];const out=[];
+ for(const sym of symbols){
+  const quotes=exchanges.map(([name,m])=>m.get(sym)).filter(Boolean);
+  if(quotes.length<2)continue;
+  for(const buy of quotes)for(const sell of quotes){
+   if(buy.exchange===sell.exchange)continue;
+   const gross=(sell.bid/buy.ask-1)*100;
+   const feeB=Math.max(0,Number($('feeBuy').value)||0)/100;
+   const feeS=Math.max(0,Number($('feeSell').value)||0)/100;
+   const net=((sell.bid*(1-feeS))/(buy.ask*(1+feeB))-1)*100;
+   const qty=Math.min(buy.aq||0,sell.bq||0);
+   const value=qty*buy.ask;
+   out.push({s:sym,buy,sell,gross,net,qty,value,pass:net>=min});
+  }
+ }
+ return out.filter(x=>x.pass).sort((a,b)=>b.net-a.net);
+}
+function render(){const rows=scanRows();const exchanges=Object.values(state.data);
+ const symbols=new Set(exchanges.flatMap(m=>[...m.keys()]));
+ const allRoutes=(()=>{let n=0;for(const sym of symbols){const count=exchanges.filter(m=>m.has(sym)).length;n+=count*(count-1);}return n;})();
+ $('pairs').textContent=symbols.size.toLocaleString();
+ $('opps').textContent=rows.length.toLocaleString();
+ $('best').textContent=rows.length?fmt(rows[0].net,3)+'%':'—';
+ $('online').textContent=Object.keys(state.data).length+' / 3';
+ const body=$('results');
+ if(!rows.length){body.innerHTML='<tr><td colspan="8" class="empty">No routes match this filter. Set the minimum spread to -100 to show every route.</td></tr>';return;}
+ body.innerHTML=rows.map(x=>`<tr><td><b>${x.s.replace(/[<>&"]/g,'')}</b></td><td class="route">${x.buy.exchange}</td><td>${fmt(x.buy.ask,10)}</td><td class="route">${x.sell.exchange}</td><td>${fmt(x.sell.bid,10)}</td><td class="${x.gross>=0?'good':'bad'}">${fmt(x.gross,3)}%</td><td class="${x.net>=0?'good':'bad'}">${fmt(x.net,3)}%</td><td>${fmt(x.value,2)} USDT <span class="muted">(${fmt(x.qty,4)} coin)</span></td></tr>`).join('');
+}
+async function runScan(){if(state.busy)return;state.busy=true;$('scanBtn').disabled=true;setStatus('Fetching public order-book quotes from exchanges…');
+ const tasks=[['Binance',binance],['MEXC',mexc],['Bitget',bitget]];const settled=await Promise.allSettled(tasks.map(async([name,fn])=>[name,await fn()]));
+ state.data={};let errors=[];for(let i=0;i<settled.length;i++){const r=settled[i];if(r.status==='fulfilled')state.data[r.value[0]]=r.value[1];else errors.push(tasks[i][0]+': '+(r.reason?.message||'failed'));}
+ render();$('updated').textContent='Updated '+new Date().toLocaleTimeString();if(errors.length){setStatus('Partial scan. '+errors.join(' · '),Object.keys(state.data).length?'':'bad');}else setStatus('All three exchanges updated successfully.','ok');
+ state.busy=false;$('scanBtn').disabled=false;
+}
+function setTimer(){if(state.timer)clearInterval(state.timer);const n=Number($('refresh').value);if(n>0)state.timer=setInterval(runScan,n*1000);}
+$('scanBtn').addEventListener('click',runScan);$('refresh').addEventListener('change',setTimer);$('threshold').addEventListener('change',render);$('feeBuy').addEventListener('change',render);$('feeSell').addEventListener('change',render);
+setTimer();runScan();
+</script>
+</body>
+</html>
